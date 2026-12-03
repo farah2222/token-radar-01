@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Radar — radar-7</title>
+<title>Token Radar — radar-8</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <header class="head">
   <div>
     <h1>Token Radar</h1>
-    <p class="sub">Pre-token protocols, ranked by implied value. Model <strong>radar-7</strong> · Snapshot <strong>2026-11-14</strong> (DefiLlama) · <strong>758</strong> protocols in the census · <strong>178</strong> clean launch candidates · <strong>40</strong> watchlist · <strong>53</strong> newly tracked</p>
+    <p class="sub">Pre-token protocols, ranked by implied value. Model <strong>radar-8</strong> · Snapshot <strong>2026-11-14</strong> (DefiLlama) · <strong>758</strong> protocols in the census · <strong>178</strong> clean launch candidates · <strong>40</strong> watchlist · <strong>53</strong> newly tracked</p>
   </div>
-  <div class="head-note">Implied value = TVL × category multiple × growth × maturity × breadth. Every figure comes from the snapshot; no protocol name is hardcoded. Launch rank is the rank among the 178 clean pre-token protocols; census rank is the position among all 758.</div>
+  <div class="head-note">Implied value = TVL × category multiple × growth × maturity × breadth. Every figure comes from the snapshot; no protocol name is hardcoded. Rank is the position among all 758 protocols by implied value; launch rank is the rank among the 178 clean pre-token protocols.</div>
 </header>
 
 <section id="integrity" class="strip" aria-label="Data integrity"></section>
@@ -64,20 +64,27 @@
       <li><strong>Growth</strong> — 1 + clamp(7-day change, −60, 120) / 100 × 0.5. A missing 7-day change counts as 0.</li>
       <li><strong>Maturity</strong> — 0.6 + min(age in days, 1095) / 1095 × 0.4. Age is the snapshot date minus the day DefiLlama first tracked the protocol; unknown counts as 365 days.</li>
       <li><strong>Breadth</strong> — 1 + 0.04 × min(chains − 1, 5).</li>
-      <li><strong>Launch rank</strong> — the rank among the 178 clean pre-token protocols by implied value. <strong>Census rank</strong> — the position among all 758 protocols. Flagged and already-trading rows carry no launch rank.</li>
+      <li><strong>Launch rank</strong> — the rank among the 178 clean pre-token protocols by implied value. <strong>Rank</strong> — the position among all 758 protocols. Flagged and already-trading rows carry no launch rank.</li>
       <li><strong>Likely rank A–B</strong> — the same calculation with the category's 25th and 75th percentile multiples instead of the median, showing the launch ranks those values would take. It is the comparables' own spread, not a guess.</li>
+      <li><strong>Held-out multiples</strong> — every category multiple is re-estimated twice: leave-one-out (each comparable dropped in turn; the table shows the median of those medians and their spread) and walk-forward (the multiple fitted on the earlier half of the comparables by first-tracked date, then the median of the later half). A row's detail view shows its implied value at all three multiples.</li>
       <li><strong>Token odds</strong> — a logistic regression fitted on the snapshot's own launched-versus-pre-token split (416 launched, 342 pre-token), from log TVL, age, chain count, 7-day change and the live share of the protocol's category. It is a probability, not a promise, and it is only shown for pre-token rows.</li>
-      <li><strong>Farm economics</strong> — the deposit is deployed capital and comes back on exit, so the only sunk cash cost is the gas, and the farm breaks even when the eventual airdrop is worth the gas. The scenario dollars per hour ask what the farm would pay if the airdrop were shared out purely pro-rata by TVL at implied value; real airdrops are rarely pro-rata, so treat it as a yardstick for comparing farms, not a payout.</li>
+      <li><strong>Farm economics</strong> — the deposit is deployed capital and comes back on exit, so the only sunk cash cost is the gas, and the farm breaks even when the eventual airdrop is worth the gas. The scenario dollars per hour ask what the farm would pay if the airdrop were shared out purely pro-rata by TVL at implied value; the board shows it as a range — the full multiple and the two held-out multiples — because a multiple estimated on 119 protocols is not exact. Real airdrops are rarely pro-rata, so treat it as a yardstick for comparing farms, not a payout.</li>
     </ul>
     <h3>Category multiples</h3>
     <table id="cats">
       <thead><tr><th>Category</th><th>Multiple used</th><th>Source</th><th>Comparables</th><th>25th pct</th><th>Median</th><th>75th pct</th></tr></thead>
       <tbody id="cat-rows"></tbody>
     </table>
+    <h3>Held-out multiples per formula — every multiple re-estimated twice</h3>
+    <p class="note">Leave-one-out drops each comparable in turn and recomputes the median; the table shows the median of those medians and the spread from the lowest to the highest. Walk-forward splits the comparables by the day DefiLlama first tracked them: the train multiple is fitted on the earlier half only, the test multiple is the median of the later half, and the shift is how far the later data moved the multiple. Categories with fewer than 3 comparables show the global held-out multiples, exactly as their board multiple is the global median.</p>
+    <table id="heldout">
+      <thead><tr><th>Category</th><th>Multiple used</th><th>LOO multiple</th><th>LOO range</th><th>Walk-fwd train</th><th>Walk-fwd test</th><th>Shift</th><th>Source</th></tr></thead>
+      <tbody id="heldout-rows"></tbody>
+    </table>
     <h3>Held-out validation — the value terms tested on data they never saw</h3>
-    <p class="note">Five-fold cross-validation over the 119 live-token comparables: each fold's multiples are computed from the other four folds only, so a held-out protocol never prices itself. Median absolute percentage error (MdAPE) is the headline number; the mean is dominated by the worst misses.</p>
+    <p class="note">Five-fold cross-validation over the 119 live-token comparables: each fold's multiples are computed from the other four folds only, so a held-out protocol never prices itself. Median absolute percentage error (MdAPE) is the headline number; the mean is dominated by the worst misses. The walk-forward column fits the multiples on the earlier half of the comparables by first-tracked date and predicts the later half; the leave-one-out column predicts each comparable with multiples fitted without it. Every formula is held out three ways here, not once.</p>
     <table id="validation">
-      <thead><tr><th>Variant</th><th>Median error</th><th>Mean error</th><th>Within 2×</th><th>Within 1.5×</th><th>Median bias</th></tr></thead>
+      <thead><tr><th>Variant</th><th>Median error</th><th>Mean error</th><th>Within 2×</th><th>Within 1.5×</th><th>Median bias</th><th>Walk-fwd MdAPE</th><th>Leave-one-out MdAPE</th></tr></thead>
       <tbody id="val-rows"></tbody>
     </table>
     <p class="note" id="val-note"></p>

@@ -1,4 +1,4 @@
-// Token Radar radar-7 dashboard. Data comes from ../data.js (window.TOKEN_RADAR_DATA).
+// Token Radar radar-8 dashboard. Data comes from ../data.js (window.TOKEN_RADAR_DATA).
 // No network: everything renders from that one object.
 (function () {
   'use strict';
@@ -37,11 +37,16 @@
     }
     return Math.round(r.token_odds * 100) + '%';
   };
+  var fmtDph = function (v) {
+    return (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(2);
+  };
   var farmCell = function (r) {
     if (!r.farm_economics) return '—';
-    var v = r.farm_economics.scenario_dollars_per_hour;
-    var sign = v < 0 ? '-' : '';
-    return '<span class="' + (v < 0 ? 'neg' : '') + '">' + sign + '$' + Math.abs(v).toFixed(2) + '/h</span>';
+    var e = r.farm_economics;
+    var lo = e.scenario_dollars_per_hour_low;
+    var hi = e.scenario_dollars_per_hour_high;
+    var text = lo === hi ? fmtDph(e.scenario_dollars_per_hour) + '/h' : fmtDph(lo) + '–' + fmtDph(hi) + '/h';
+    return '<span class="' + (lo < 0 ? 'neg' : '') + '">' + text + '</span>';
   };
 
   // ------------------------------------------------------------ board list
@@ -56,7 +61,7 @@
       return true;
     });
     var by = {
-      rank: function (a, b) { return (a.rank === null ? 99999 : a.rank) - (b.rank === null ? 99999 : b.rank) || a.census_rank - b.census_rank; },
+      rank: function (a, b) { return (a.launch_rank === null ? 99999 : a.launch_rank) - (b.launch_rank === null ? 99999 : b.launch_rank) || a.census_rank - b.census_rank; },
       census: function (a, b) { return a.census_rank - b.census_rank; },
       value: function (a, b) { return b.implied_value_usd - a.implied_value_usd; },
       tvl: function (a, b) { return b.tvl_usd - a.tvl_usd; },
@@ -74,11 +79,11 @@
   }
 
   function rankCell(r) {
-    if (r.rank !== null) {
+    if (r.launch_rank !== null) {
       var range = r.rank_range && r.rank_range[0] !== r.rank_range[1]
         ? 'likely ' + r.rank_range[0] + '–' + r.rank_range[1]
         : 'likely ' + r.rank_range[0];
-      return '<span class="rank">#' + r.rank + '</span><span class="range">' + range +
+      return '<span class="rank">#' + r.launch_rank + '</span><span class="range">' + range +
         '</span><span class="range">census #' + r.census_rank + '</span>';
     }
     return '<span class="range">census #' + r.census_rank + '</span>';
@@ -142,6 +147,13 @@
     var e = r.farm_economics;
     var perHour = e.scenario_dollars_per_hour;
     var perHourText = perHour < 0 ? '-$' + Math.abs(perHour).toFixed(2) : '$' + perHour.toFixed(2);
+    var fmtUsdRange = function (lo, hi) {
+      var f = function (v) { return v < 0 ? '-$' + Math.abs(v).toLocaleString('en-US') : '$' + Math.round(v).toLocaleString('en-US'); };
+      return lo === hi ? f(lo) : f(lo) + '–' + f(hi);
+    };
+    var rangeText = e.scenario_dollars_per_hour_low === e.scenario_dollars_per_hour_high
+      ? perHourText + '/h'
+      : fmtDph(e.scenario_dollars_per_hour_low) + '–' + fmtDph(e.scenario_dollars_per_hour_high) + '/h';
     return '<h3>Farm economics — in dollars</h3><table><tbody>' +
       '<tr><td>Deposit (deployed capital, recoverable on exit)</td><td class="num">' + usd(e.deposit_usd) + '</td></tr>' +
       '<tr><td>Gas and fees over ' + r.farm_total.weeks + ' weeks (the only sunk cash cost)</td><td class="num">' + usd(e.gas_cost_usd) + '</td></tr>' +
@@ -151,8 +163,10 @@
       '<tr><td>Break-even value ratio (gas / deposit)</td><td class="num">' + e.breakeven_ratio.toFixed(3) + ' vs actual ' + e.value_ratio.toFixed(3) + '</td></tr>' +
       '<tr><td>Scenario net (pro-rata share minus gas)</td><td class="num">' + (e.scenario_net_usd < 0 ? '-$' + Math.abs(e.scenario_net_usd).toLocaleString('en-US') : usd(e.scenario_net_usd)) + '</td></tr>' +
       '<tr><td><strong>Scenario dollars per hour</strong></td><td class="num"><strong>' + perHourText + '/h</strong></td></tr>' +
+      '<tr><td>Scenario net at the held-out multiples (leave-one-out and walk-forward train)</td><td class="num">' + fmtUsdRange(e.scenario_net_low_usd, e.scenario_net_high_usd) + '</td></tr>' +
+      '<tr><td><strong>Scenario dollars per hour at the held-out multiples</strong></td><td class="num"><strong>' + rangeText + '</strong></td></tr>' +
       '</tbody></table>' +
-      '<p class="note">The scenario asks what the farm would pay if the airdrop were shared out purely pro-rata by TVL at implied value. Real airdrops are rarely pro-rata, so use it to compare farms, not as a promised payout. The deposit itself is not lost: it comes back when the position is withdrawn.</p>';
+      '<p class="note">The scenario asks what the farm would pay if the airdrop were shared out purely pro-rata by TVL at implied value. Real airdrops are rarely pro-rata, so use it to compare farms, not as a promised payout. The held-out range repeats the same farm at the leave-one-out multiple and the walk-forward train multiple — the multiple as it would have been estimated on past data only — so a wide range means the multiple itself is uncertain. The deposit itself is not lost: it comes back when the position is withdrawn.</p>';
   }
 
   function renderDetail(slug) {
@@ -162,11 +176,11 @@
     if (!r) { el.hidden = true; el.innerHTML = ''; return; }
     var f = r.farm_total;
     var hours = (f.minutes / 60).toFixed(1);
-    var rankLine = r.rank !== null
-      ? 'Launch rank #' + r.rank + (r.rank_range ? ' · likely ' + r.rank_range[0] + '–' + r.rank_range[1] : '') + ' · census rank #' + r.census_rank
+    var rankLine = r.launch_rank !== null
+      ? 'Launch rank #' + r.launch_rank + (r.rank_range ? ' · likely ' + r.rank_range[0] + '–' + r.rank_range[1] : '') + ' · census rank #' + r.census_rank
       : 'Census rank #' + r.census_rank + ' · no launch rank';
     var head =
-      '<h2>' + esc(r.name) + ' <span class="rank">' + (r.rank !== null ? '#' + r.rank : '') + '</span>' +
+      '<h2>' + esc(r.name) + ' <span class="rank">' + (r.launch_rank !== null ? '#' + r.launch_rank : '') + '</span>' +
       (r.watchlist ? '<span class="tag">WATCHLIST</span>' : '') +
       (r.newly_tracked ? '<span class="badge">NEW</span>' : '') + ' ' + statusLabel(r) + '</h2>' +
       '<p class="meta">' + esc(r.slug) + ' · ' + esc(r.category) + ' · First tracked by DefiLlama on ' +
@@ -194,9 +208,27 @@
         ' Fitted on the snapshot\u2019s own 416 launched versus 342 pre-token protocols; held-out AUC ' +
         D.validation.odds_auc.toFixed(3) + ' — a modest signal, not a prediction.</p>';
     }
+    var cat = null;
+    for (var ci = 0; ci < D.categories.length; ci++) if (D.categories[ci].category === r.category) cat = D.categories[ci];
+    var heldOut = '';
+    if (cat) {
+      heldOut = '<h3>Held-out check — the same protocol at the re-estimated multiples</h3>' +
+        '<table><tbody>' +
+        '<tr><td>Implied value at the multiple used (' + r.multiple.toFixed(3) + ')</td><td class="num">' + usd(r.implied_value_usd) + '</td></tr>' +
+        '<tr><td>Implied value at the leave-one-out multiple (' + cat.multiple_loo.toFixed(3) + ', range ' + cat.multiple_loo_min.toFixed(2) + '–' + cat.multiple_loo_max.toFixed(2) + ')</td><td class="num">' + usd(r.implied_value_loo_usd) + '</td></tr>' +
+        '<tr><td>Implied value at the walk-forward train multiple (' + cat.multiple_wf_train.toFixed(3) + ', later half ' + cat.multiple_wf_test.toFixed(3) + ')</td><td class="num">' + usd(r.implied_value_wf_usd) + '</td></tr>' +
+        '</tbody></table>' +
+        '<p class="note">' + (cat.held_out_source === 'category'
+          ? 'The held-out multiples come from this category\u2019s own ' + cat.comparables + ' comparables: leave-one-out drops each one in turn, walk-forward fits on the earlier half by first-tracked date.'
+          : 'This category has fewer than 3 comparables, so the held-out multiples are the global ones — the same rule as the multiple used.') + '</p>';
+    }
     var farm = '';
     if (r.status === 'live') {
-      farm = '<h3>Farm plan</h3><p class="note">Already trading — not a farm target. The comparables below are what this protocol\u2019s market cap prices.</p>';
+      var liveSteps = r.farm_steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('');
+      farm = '<h3>Already trading — a checklist, not a farm plan</h3>' +
+        '<p class="note">This token already trades, so there is no pre-token farm here. These 7 steps are what to check before doing anything with it.</p>' +
+        '<ol class="steps">' + liveSteps + '</ol>' +
+        '<p class="totals">Checklist total: about $' + f.cost_usd + ' in gas over ' + f.weeks + ' weeks, no capital deployed. About ' + hours + ' hours of hands-on time.</p>';
     } else {
       var steps = r.farm_steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('');
       farm = '<h3>Farm plan</h3><ol class="steps">' + steps + '</ol>' +
@@ -210,7 +242,7 @@
       '<h3>Model breakdown</h3><table><tbody>' + modelRows + '</tbody></table>' +
       '<p class="note">Formula: max(1, round(' + usd(r.base_value_usd) + ' × ' + r.growth_multiplier.toFixed(3) +
       ' × ' + r.maturity_multiplier.toFixed(3) + ' × ' + r.breadth_multiplier.toFixed(3) + ')) = ' + usd(r.implied_value_usd) + '.</p>' +
-      odds + farm +
+      heldOut + odds + farm +
       '<h3>Comparables — ' + esc(r.category) + '</h3>' + comparablesTable(r);
     el.hidden = false;
     var sel = document.querySelector('#rows tr.sel');
@@ -230,17 +262,29 @@
       D.global.multiple.toFixed(2) + '</strong></td><td>global median</td><td class="num">' + D.global.comparables +
       '</td><td class="num">' + D.global.q1.toFixed(2) + '</td><td class="num">' + D.global.median.toFixed(2) +
       '</td><td class="num">' + D.global.q3.toFixed(2) + '</td></tr>';
+    $('heldout-rows').innerHTML = D.categories.map(function (c) {
+      return '<tr><td>' + esc(c.category) + '</td><td class="num"><strong>' + c.multiple.toFixed(2) + '</strong></td>' +
+        '<td class="num">' + c.multiple_loo.toFixed(2) + '</td>' +
+        '<td class="num">' + c.multiple_loo_min.toFixed(2) + '–' + c.multiple_loo_max.toFixed(2) + '</td>' +
+        '<td class="num">' + c.multiple_wf_train.toFixed(2) + '</td>' +
+        '<td class="num">' + c.multiple_wf_test.toFixed(2) + '</td>' +
+        '<td class="num">' + (c.wf_shift_pct >= 0 ? '+' : '') + (c.wf_shift_pct * 100).toFixed(1) + '%</td>' +
+        '<td>' + (c.held_out_source === 'category' ? 'category' : 'global') + '</td></tr>';
+    }).join('');
     $('val-rows').innerHTML = D.validation.variants.map(function (v) {
       return '<tr><td>' + esc(v.name) + '</td><td class="num">' + (v.mdape * 100).toFixed(1) + '%</td>' +
         '<td class="num">' + (v.mean_ape * 100).toFixed(1) + '%</td><td class="num">' + (v.within_2x * 100).toFixed(0) + '%</td>' +
-        '<td class="num">' + (v.within_1_5x * 100).toFixed(0) + '%</td><td class="num">' + (v.bias_pct * 100).toFixed(1) + '%</td></tr>';
+        '<td class="num">' + (v.within_1_5x * 100).toFixed(0) + '%</td><td class="num">' + (v.bias_pct * 100).toFixed(1) + '%</td>' +
+        '<td class="num">' + (v.wf_mdape * 100).toFixed(1) + '%</td><td class="num">' + (v.loo_mdape * 100).toFixed(1) + '%</td></tr>';
     }).join('');
     var full = D.validation.variants[0];
     var multOnly = D.validation.variants[D.validation.variants.length - 1];
     $('val-note').textContent = 'The multiples spread is wide: the held-out median error is ' + (full.mdape * 100).toFixed(1) +
       '% — treat implied values as order-of-magnitude ranks, not prices. The multipliers barely move the median error, ' +
       'but they cut the mean error from ' + (multOnly.mean_ape * 100).toFixed(1) + '% (multiple only) to ' +
-      (full.mean_ape * 100).toFixed(1) + '% (full model), so they tame the worst misses.';
+      (full.mean_ape * 100).toFixed(1) + '% (full model), so they tame the worst misses. Tested two more ways, ' +
+      'the full model\u2019s median error is ' + (full.wf_mdape * 100).toFixed(1) + '% walk-forward (multiples fitted on earlier data only) and ' +
+      (full.loo_mdape * 100).toFixed(1) + '% leave-one-out (each comparable predicted without itself).';
     var om = D.odds_model;
     $('odds-rows').innerHTML = om.features.map(function (f, i) {
       return '<tr><td>' + esc(f) + '</td><td class="num">' + om.coefficients[i].toFixed(3) + '</td></tr>';
@@ -275,6 +319,8 @@
       'Ledger reconciles: ' + D.ledger.pretoken + ' + ' + D.ledger.pretoken_flagged + ' + ' + D.ledger.live + ' = ' + D.ledger.total,
       'Watchlist: ' + I.watchlist_covered,
       'Held-out median error: ' + (I.validation_mdape * 100).toFixed(1) + '%',
+      'Walk-forward median error: ' + (I.validation_wf_mdape * 100).toFixed(1) + '%',
+      'Leave-one-out median error: ' + (I.validation_loo_mdape * 100).toFixed(1) + '%',
       'Token-odds AUC: ' + I.odds_auc.toFixed(3),
       'Model: ' + I.model + ' · ' + I.deterministic,
     ];

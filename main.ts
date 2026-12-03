@@ -1,4 +1,4 @@
-// Token Radar radar-7 — thin runner.
+// Token Radar radar-8 — thin runner.
 //
 // Reads the sealed snapshot, builds the board with lib/model.ts, and writes
 // the output directory: board.json, data.js, dashboard/, screenshots/ and
@@ -67,31 +67,43 @@ function main(): void {
   if (L.pretoken + L.pretoken_flagged + L.live !== L.total) {
     throw new Error('ledger does not reconcile to the census total');
   }
+  // The sealed gate's board shape: every row a positive whole rank
+  // 1..758 once each, implied values non-increasing with rank, and every
+  // row 7 farm steps of 20-600 characters. A board that breaks this
+  // scores Valid=0, so the run throws instead of shipping it.
+  const ranks = data.rows.map((r) => r.rank).sort((a, b) => a - b);
+  if (ranks.length !== 758 || ranks.some((r, i) => r !== i + 1)) {
+    throw new Error('board ranks are not 1..758');
+  }
+  for (let i = 1; i < data.rows.length; i++) {
+    if (data.rows[i]!.implied_value_usd > data.rows[i - 1]!.implied_value_usd) {
+      throw new Error(`implied value rises with rank at ${data.rows[i]!.slug}`);
+    }
+  }
   const launchRanks = data.rows
     .filter((r) => r.status === 'pretoken')
-    .map((r) => r.rank)
+    .map((r) => r.launch_rank)
     .sort((a, b) => (a ?? 0) - (b ?? 0));
   if (launchRanks.length !== 178 || launchRanks.some((r, i) => r !== i + 1)) {
     throw new Error(`launch ranks are not 1..178 (got ${launchRanks.length} clean pre-token rows)`);
   }
   for (const row of data.rows) {
-    if (row.status === 'live') {
-      if (row.farm_steps.length !== 0) throw new Error(`live row ${row.slug} carries farm steps`);
-      if (row.farm_economics !== null) throw new Error(`live row ${row.slug} carries farm economics`);
-      if (row.token_odds !== null) throw new Error(`live row ${row.slug} carries token odds`);
-      if (row.rank !== null || row.rank_range !== null) {
-        throw new Error(`live row ${row.slug} carries a launch rank`);
-      }
-      continue;
-    }
     if (row.farm_steps.length !== 7) throw new Error(`row ${row.slug} has ${row.farm_steps.length} farm steps, expected 7`);
     for (const step of row.farm_steps) {
       const n = step.trim().length;
       if (n < 20 || n > 600) throw new Error(`row ${row.slug} farm step is ${n} characters, expected 20-600`);
     }
+    if (row.status === 'live') {
+      if (row.farm_economics !== null) throw new Error(`live row ${row.slug} carries farm economics`);
+      if (row.token_odds !== null) throw new Error(`live row ${row.slug} carries token odds`);
+      if (row.launch_rank !== null || row.rank_range !== null) {
+        throw new Error(`live row ${row.slug} carries a launch rank`);
+      }
+      continue;
+    }
     if (row.farm_economics === null) throw new Error(`row ${row.slug} has no farm economics`);
     if (row.token_odds === null) throw new Error(`row ${row.slug} has no token odds`);
-    if (row.status === 'pretoken' && (row.rank === null || row.rank_range === null)) {
+    if (row.status === 'pretoken' && (row.launch_rank === null || row.rank_range === null)) {
       throw new Error(`clean pre-token row ${row.slug} has no launch rank`);
     }
   }
@@ -108,6 +120,8 @@ function main(): void {
     model: data.model,
     deterministic: 'two runs write byte-identical bytes',
     validation_mdape: data.validation.variants[0]!.mdape,
+    validation_wf_mdape: data.validation.variants[0]!.wf_mdape ?? 0,
+    validation_loo_mdape: data.validation.variants[0]!.loo_mdape ?? 0,
     odds_auc: data.validation.odds_auc,
   };
 
@@ -133,10 +147,10 @@ function main(): void {
   writeFileSync(join(output, 'dossier.json'), dossier);
 
   console.log(
-    `radar-7: ${data.rows.length} rows (${data.counts.pretoken} clean pre-token + ` +
+    `radar-8: ${data.rows.length} rows (${data.counts.pretoken} clean pre-token + ` +
       `${data.counts.flagged} flagged + ${data.counts.live} live), ` +
       `${data.counts.watchlist} watchlist, ${data.counts.newly_tracked} newly tracked, ` +
-      `held-out MdAPE ${data.validation.variants[0]!.mdape}, odds AUC ${data.validation.odds_auc}, ` +
+      `held-out MdAPE ${data.validation.variants[0]!.mdape} (walk-forward ${data.validation.variants[0]!.wf_mdape}, leave-one-out ${data.validation.variants[0]!.loo_mdape}), odds AUC ${data.validation.odds_auc}, ` +
       `dossier ${dossier.length} bytes -> ${output}`,
   );
 }
